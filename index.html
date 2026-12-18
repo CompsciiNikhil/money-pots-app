@@ -183,7 +183,7 @@ body.kb .nav{display:none}
 
 <div id="fOut" hidden>
 <form id="formOut" autocomplete="off">
-  <label>Take it from which pot?<select id="outPot" required></select></label>
+  <label>Take it from<select id="outPot" required></select></label>
   <div class="row">
     <label>Amount (₹)<input id="outAmt" type="number" min="1" step="any" inputmode="decimal" required></label>
     <label>Date<input id="outDate" type="date" required></label>
@@ -246,7 +246,7 @@ body.kb .nav{display:none}
 <div id="yay" class="yay" hidden role="dialog" aria-modal="true"><div class="yaycard"><div class="rib" id="yayT"></div><div class="yaymascot" aria-hidden="true"></div><p id="yayM"></p><div class="big" id="yayA"></div><button class="go" id="yayB" type="button">Yay, OK!</button></div></div>
 <script>
 (function(){
-  var KEY="money-pots-v1", MAIN="General", tx=[], armed=false;
+  var KEY="money-pots-v1", MAIN="General", BAL="Mixed balance", outTouched=false, tx=[], armed=false;
   var $=function(i){return document.getElementById(i)};
   function load(){try{var r=localStorage.getItem(KEY);if(r)tx=JSON.parse(r)||[]}catch(e){tx=[]}
     tx.forEach(function(t){if(key(t.pot||"")==="main balance")t.pot=MAIN;if(key(t.src||"")==="main balance")t.src=MAIN});
@@ -255,6 +255,9 @@ body.kb .nav{display:none}
   function inr(n){return "₹"+Number(n).toLocaleString("en-IN",{maximumFractionDigits:2})}
   function esc(s){return String(s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
   function key(s){return s.trim().toLowerCase()}
+  function isBal(n){return key(n||"")===key(BAL)}
+  function potLabel(n){return isBal(n)?"my balance (mixed pots)":esc(n)}
+  function r2(n){return Math.round(n*100)/100}
   function emo(n){var k=key(n),m=[["exam","📝"],["regist","📝"],["petrol","⛽"],["fuel","⛽"],["trim","✂️"],["treat","🍕"],["medic","💊"],["college","🎓"],["fee","🎓"],["gift","🎁"],["general","🐷"]];for(var i=0;i<m.length;i++)if(k.indexOf(m[i][0])>-1)return m[i][1];return "🎈"}
   function yay(t,m,a){$("yayT").textContent=t;$("yayM").textContent=m;$("yayA").textContent=inr(a);$("yay").hidden=false;$("yayB").focus()}
   $("yayB").onclick=function(){$("yay").hidden=true};
@@ -301,14 +304,14 @@ body.kb .nav{display:none}
   }
 
   function render(){
-    var P=pots(),sum=P.reduce(function(a,p){return a+p.left},0);
+    var PA=pots(),sum=PA.reduce(function(a,p){return a+p.left},0),BP=PA.filter(function(p){return isBal(p.name)})[0],P=PA.filter(function(p){return !isBal(p.name)});
     $("total").textContent=inr(sum);
     var O=tx.filter(function(t){return t.type==="out"&&t.owed&&!t.paid}),owedSum=O.reduce(function(a,t){return a+t.amt},0);
     $("sub").textContent=(P.length?"Left to spend across "+P.length+(P.length===1?" pot":" pots"):"Add the first amount you receive to start")+(owedSum?". "+inr(owedSum)+" still to get back.":"");
     var rec=tx.reduce(function(a,t){return a+(t.type==="in"&&!t.linkId?t.amt:0)},0);
     $("sumBox").innerHTML='<div class="stats"><div class="stat"><span class="small">Received</span><b class="in">'+inr(rec)+'</b></div><div class="stat"><span class="small">Spent</span><b class="out">'+inr(rec-sum)+'</b></div><div class="stat"><span class="small">Left now</span><b>'+inr(sum)+'</b></div></div>'+(owedSum?'<p class="small stat-note">'+inr(owedSum)+' still to get back. Your balance will be '+inr(sum+owedSum)+' once it is paid.</p>':'');
     $("owedBox").hidden=!O.length;$("owedBoxAdd").hidden=!O.length;
-    $("owedAdd").innerHTML=$("owed").innerHTML=O.map(function(t){return '<div class="pot"><div class="top"><span><em class="emo">'+emo(t.forWhat||t.pot)+'</em>'+esc(t.forWhat||t.pot)+'</span><span class="flag">'+inr(t.amt)+'</span></div><div class="small">Paid from '+esc(t.pot)+(t.who?'. Waiting on '+esc(t.who):'')+'</div><button class="go paid" data-pay="'+t.id+'" type="button">Got it back</button></div>'}).join("");
+    $("owedAdd").innerHTML=$("owed").innerHTML=O.map(function(t){return '<div class="pot"><div class="top"><span><em class="emo">'+emo(t.forWhat||t.pot)+'</em>'+esc(t.forWhat||t.pot)+'</span><span class="flag">'+inr(t.amt)+'</span></div><div class="small">Paid from '+potLabel(t.pot)+(t.who?'. Waiting on '+esc(t.who):'')+'</div><button class="go paid" data-pay="'+t.id+'" type="button">Got it back</button></div>'}).join("");
 
     $("pots").innerHTML=P.length?P.map(function(p){
       var tot=p.inn+p.mvIn;var pct=tot?Math.max(0,Math.min(100,p.left/tot*100)):0;
@@ -317,12 +320,21 @@ body.kb .nav{display:none}
       +'<div class="small">Total in '+inr(tot)+(p.mvOut?' · Set aside '+inr(p.mvOut):'')+' · Spent '+inr(p.out)+'</div></div>';
     }).join(""):'<p class="empty">No pots yet. Record money you receive and name what it is for.</p>';
 
+    var unsorted=BP&&BP.left<-0.005?-BP.left:0;
+    if(unsorted){
+      var av=P.filter(function(p){return p.left>0.005}),f0=av[0];
+      $("pots").innerHTML='<div class="pot" id="sortBox"><div class="top"><span><em class="emo">🧮</em>Spent from balance</span><span class="out">'+inr(unsorted)+' not sorted</span></div>'
+      +'<div class="small">You spent this without picking a pot, so the pots below still show it as left. Take it out of the pots it really came from, one pot at a time.</div>'
+      +(av.length?'<div class="row" style="grid-template-columns:1fr"><label>From pot<select id="sortPot">'+av.map(function(p){return '<option value="'+esc(p.name)+'">'+esc(p.name)+' ('+inr(p.left)+' left)</option>'}).join("")+'</select></label><label>Amount (₹)<input id="sortAmt" type="number" min="0" step="any" inputmode="decimal" value="'+r2(Math.min(unsorted,f0.left))+'"></label></div><p class="msg" id="sortMsg" role="alert"></p><button class="go" id="sortGo" type="button">Take it from this pot</button>':'<div class="small">No pot has money left to take it from.</div>')+'</div>'+$("pots").innerHTML;
+    }
+
     var avail=P.filter(function(p){return p.left>0});
     var sel=$("outPot"),cur=sel.value;
     var gp=P.filter(function(p){return key(p.name)===key(MAIN)})[0]||{name:MAIN,left:0};
     var outList=avail.filter(function(p){return key(p.name)!==key(MAIN)});outList.unshift(gp);
-    sel.innerHTML=outList.length?outList.map(function(p){return '<option value="'+esc(p.name)+'">'+esc(p.name)+' ('+inr(p.left)+' left)</option>'}).join(""):'<option value="">No money left in any pot</option>';
-    if(cur)sel.value=cur;
+    var balOpt=sum>0.005?'<option value="'+esc(BAL)+'">My balance, any pots ('+inr(sum)+' left in total)</option>':'';
+    sel.innerHTML=balOpt+(outList.length?outList.map(function(p){return '<option value="'+esc(p.name)+'">'+esc(p.name)+' ('+inr(p.left)+' left)</option>'}).join(""):'<option value="">No money left in any pot</option>');
+    if(cur&&outTouched)sel.value=cur;
     var mm=P.filter(function(p){return key(p.name)===key(MAIN)})[0];
     $("mainLeft").textContent="General money: "+inr(mm?mm.left:0)+" not set aside for anything yet.";
     var ms=$("mvSrc"),mc=ms.value;
@@ -335,13 +347,14 @@ body.kb .nav{display:none}
     var H=tx.filter(function(t){return fv==="in"?t.type==="in":fv==="out"?t.type==="out":fv==="move"?t.type==="move":fv==="owed"?(t.type==="out"&&t.owed&&!t.paid):true}).sort(function(a,b){return a.date<b.date?1:a.date>b.date?-1:(a.id<b.id?1:-1)});
     $("hist").innerHTML=H.length?H.map(function(t){
       var main,note="";
-      if(t.type==="in"&&t.linkId){main="Received for "+esc(t.what||t.pot);note="Back in pot: "+esc(t.pot)+(t.from?". From "+esc(t.from):"")}
+      if(t.type==="in"&&t.linkId){main="Received for "+esc(t.what||t.pot);note="Back in: "+potLabel(t.pot)+(t.from?". From "+esc(t.from):"")}
+      else if(t.type==="move"&&isBal(t.pot)){main="Sorted into pots";note="Balance spending taken from pot: "+esc(t.src)}
       else if(t.type==="move"){main="Set aside for "+esc(t.pot);note="Taken from: "+esc(t.src)}
       else if(t.type==="in"){main="Received for "+esc(t.pot);note=t.from?"From "+esc(t.from):""}
       else{
-        var f=(t.forWhat||"").trim(),div=f&&key(f)!==key(t.pot);
-        main=esc(f||t.pot);
-        note="From pot: "+esc(t.pot)+(div?' <span class="flag">Used for something else</span>':"")+(t.owed?(t.paid?' <span class="flag">Received on '+fmtDate(t.paidDate||t.date)+'</span>':' <span class="flag">Waiting to get back'+(t.who?' from '+esc(t.who):'')+'</span>'):"");
+        var f=(t.forWhat||"").trim(),div=f&&!isBal(t.pot)&&key(f)!==key(t.pot);
+        main=esc(f||(isBal(t.pot)?"Spending":t.pot));
+        note=(isBal(t.pot)?"From ":"From pot: ")+potLabel(t.pot)+(div?' <span class="flag">Used for something else</span>':"")+(t.owed?(t.paid?' <span class="flag">Received on '+fmtDate(t.paidDate||t.date)+'</span>':' <span class="flag">Waiting to get back'+(t.who?' from '+esc(t.who):'')+'</span>'):"");
       }
       return '<div class="tx"><div><b>'+main+'</b><span class="small">'+fmtDate(t.date)+(note?" · "+note:"")+'</span><br>'+(t.type==="out"&&t.owed&&!t.paid?'<button class="go paid" data-pay="'+t.id+'" type="button">Got it back</button> ':'')+'<button class="del" data-id="'+t.id+'" type="button">Delete</button></div>'
       +'<div class="amt '+(t.type==="in"?"in":t.type==="move"?"":"out")+'">'+(t.type==="in"?"+":t.type==="move"?"":"−")+inr(t.amt)+'</div></div>';
@@ -365,6 +378,23 @@ body.kb .nav{display:none}
   $("nBal").onclick=function(){view("Bal")};
   $("nMove").onclick=function(){view("Move")};
   $("hFilt").onchange=render;
+  $("pots").onchange=function(e){
+    if(e.target.id!=="sortPot")return;
+    var a=pots(),p=a.filter(function(x){return key(x.name)===key(e.target.value)})[0],b=a.filter(function(x){return isBal(x.name)})[0];
+    if(p&&b)$("sortAmt").value=r2(Math.min(p.left,-b.left));
+  };
+  $("pots").onclick=function(e){
+    if(e.target.id!=="sortGo")return;
+    var a=pots(),m=$("sortMsg"),name=$("sortPot").value,amt=parseFloat($("sortAmt").value);
+    var p=a.filter(function(x){return key(x.name)===key(name)})[0],b=a.filter(function(x){return isBal(x.name)})[0];
+    m.textContent="";
+    if(!p||!b||!(amt>0)){m.textContent="Enter an amount first.";return}
+    if(amt>p.left+0.005){m.textContent="Only "+inr(p.left)+" is left in “"+p.name+"”.";return}
+    if(amt>-b.left+0.005){m.textContent="Only "+inr(-b.left)+" still needs sorting.";return}
+    tx.push({id:uid(),type:"move",src:p.name,pot:BAL,amt:amt,date:today()});
+    save();render();
+  };
+
   $("owed").onclick=payBack;$("owedAdd").onclick=payBack;$("hist").addEventListener("click",payBack);
   function ok(t,id){var m=$(id||"okMsg");m.textContent=t;clearTimeout(m._t);m._t=setTimeout(function(){m.textContent=""},3500)}
   $("tIn").onclick=function(){tab("in")};
@@ -384,13 +414,15 @@ body.kb .nav{display:none}
     var pot=$("outPot").value,amt=parseFloat($("outAmt").value),msg=$("outMsg");
     msg.textContent="";
     if(!pot){msg.textContent="Add money to a pot first.";return}
-    if(!pots().some(function(x){return key(x.name)===key(pot)&&x.left>=amt})){var cp=pots().filter(function(x){return key(x.name)===key(pot)})[0];msg.textContent="Only "+inr(cp?cp.left:0)+" is left in “"+pot+"”. Pick another pot or add money first.";return}
+    var isB=key(pot)===key(BAL);
+    if(isB){var tot=pots().reduce(function(a,x){return a+x.left},0);if(amt>tot+0.005){msg.textContent="Only "+inr(Math.max(0,tot))+" is left in total. Add money first.";return}}
+    if(!isB&&!pots().some(function(x){return key(x.name)===key(pot)&&x.left>=amt})){var cp=pots().filter(function(x){return key(x.name)===key(pot)})[0];msg.textContent="Only "+inr(cp?cp.left:0)+" is left in “"+pot+"”. Pick another pot or add money first.";return}
     if(!(amt>0))return;
     var p=pots().filter(function(x){return key(x.name)===key(pot)})[0];
-    if(p&&amt>p.left){msg.textContent="Only "+inr(p.left)+" is left in “"+p.name+"”. Pick another pot or add money first.";return}
+    if(!isB&&p&&amt>p.left){msg.textContent="Only "+inr(p.left)+" is left in “"+p.name+"”. Pick another pot or add money first.";return}
     var owed=$("outOwed").checked;
     tx.push({id:uid(),type:"out",pot:pot,amt:amt,date:$("outDate").value||today(),forWhat:$("outFor").value.trim(),owed:owed,paid:false,who:owed?$("outWho").value.trim():""});
-    save();render();ok("Recorded "+inr(amt)+" spent from "+pot+".");this.reset();$("outDate").value=today();$("whoWrap").hidden=true;
+    save();render();ok("Recorded "+inr(amt)+" spent from "+(isB?"your balance":pot)+".");this.reset();outTouched=false;$("outDate").value=today();$("whoWrap").hidden=true;
   };
 
   $("formMove").onsubmit=function(e){
@@ -409,6 +441,15 @@ body.kb .nav{display:none}
     save();render();ok("Set aside "+inr(amt)+" for "+dn+".","mvOk");this.reset();$("mvDate").value=today();
   };
 
+  function trimSorted(){
+    var b=pots().filter(function(x){return isBal(x.name)})[0],n=0;
+    while(b&&b.left>0.005&&n++<200){
+      var mv=tx.filter(function(t){return t.type==="move"&&isBal(t.pot)}).sort(function(a,c){return a.id<c.id?1:-1})[0];
+      if(!mv)break;
+      tx=tx.filter(function(x){return x!==mv});
+      b=pots().filter(function(x){return isBal(x.name)})[0];
+    }
+  }
   $("hist").onclick=function(e){
     var id=e.target.getAttribute&&e.target.getAttribute("data-id");
     if(!id)return;
@@ -416,9 +457,10 @@ body.kb .nav{display:none}
     if(!t)return;
     if(t.type==="out"&&t.owed)tx=tx.filter(function(x){return x.linkId!==t.id});
     if(t.type==="in"&&t.linkId)tx.forEach(function(x){if(x.id===t.linkId)x.paid=false});
-    tx=tx.filter(function(x){return x.id!==id});save();render();
+    tx=tx.filter(function(x){return x.id!==id});trimSorted();save();render();
   };
 
+  $("outPot").onchange=function(){outTouched=true};
   $("outOwed").onchange=function(){$("whoWrap").hidden=!this.checked};
 
   function payBack(e){

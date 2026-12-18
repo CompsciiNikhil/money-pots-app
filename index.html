@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Money Pots</title>
+<title>Budget Fox</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#2ecc9a">
 <link rel="manifest" href="manifest.webmanifest">
@@ -57,6 +57,8 @@ h2{font-size:1rem;margin:0 0 10px}
 .stat-note{margin:0 0 22px}
 .ok{color:var(--in);font-weight:600;min-height:1.3em;margin:-12px 0 20px}
 .filt{margin-bottom:8px;max-width:240px}
+.bk{margin:10px 0 0;font-size:.85rem;color:var(--mute)}
+.bk b{font-weight:700}
 .foot{display:flex;gap:14px;flex-wrap:wrap;margin-top:24px}
 .foot button{background:none;border:0;color:var(--mute);text-decoration:underline;font:inherit;cursor:pointer;padding:0}
 :root{--bg:#e9f3ff;--card:#fff;--cream:#fff6cf;--ink:#282828;--mute:#6b6b78;--line:#f3dc8f;--in:#0e9f78;--out:#ef3349;--flag:#c26a00;--accent:#ef3349;--onaccent:#fff;--hero:#2ecc9a;--shade:rgba(0,0,0,.12)}
@@ -150,7 +152,7 @@ body.kb .nav{display:none}
 </head>
 <body>
 <main>
-<header class="hero"><button id="themeBtn" class="themeBtn" type="button" aria-label="Switch to dark mode">🌙</button><span class="pal p1" aria-hidden="true"></span><p class="hi">Hello, little saver!</p><h1>Money Pots</h1>
+<header class="hero"><button id="themeBtn" class="themeBtn" type="button" aria-label="Switch to dark mode">🌙</button><span class="pal p1" aria-hidden="true"></span><p class="hi">Hello, little saver!</p><h1>Budget Fox</h1>
 <p class="total" id="total">₹0</p>
 <p class="sub" id="sub">Total across all pots</p></header>
 
@@ -231,9 +233,14 @@ body.kb .nav{display:none}
 </section>
 
 <div class="foot">
-  <button id="sample" type="button">Load my example</button>
   <button id="reset" type="button">Clear everything</button>
 </div>
+<div class="foot">
+  <button id="bkExport" type="button">Back up my data</button>
+  <button id="bkImport" type="button">Restore from backup</button>
+  <input id="bkFile" type="file" accept=".json,application/json" hidden>
+</div>
+<p class="bk" id="bkStatus" aria-live="polite"></p>
 </main>
 
 <div id="yay" class="yay" hidden role="dialog" aria-modal="true"><div class="yaycard"><div class="rib" id="yayT"></div><div class="yaymascot" aria-hidden="true"></div><p id="yayM"></p><div class="big" id="yayA"></div><button class="go" id="yayB" type="button">Yay, OK!</button></div></div>
@@ -244,7 +251,7 @@ body.kb .nav{display:none}
   function load(){try{var r=localStorage.getItem(KEY);if(r)tx=JSON.parse(r)||[]}catch(e){tx=[]}
     tx.forEach(function(t){if(key(t.pot||"")==="main balance")t.pot=MAIN;if(key(t.src||"")==="main balance")t.src=MAIN});
   }
-  function save(){try{localStorage.setItem(KEY,JSON.stringify(tx))}catch(e){}}
+  function save(){try{localStorage.setItem(KEY,JSON.stringify(tx))}catch(e){}try{paintBk()}catch(e){}}
   function inr(n){return "₹"+Number(n).toLocaleString("en-IN",{maximumFractionDigits:2})}
   function esc(s){return String(s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
   function key(s){return s.trim().toLowerCase()}
@@ -429,16 +436,58 @@ body.kb .nav{display:none}
     tx=[];save();armed=false;this.textContent="Clear everything";render();
   };
 
-  $("sample").onclick=function(){
-    var d=today(),a=[["Exam registration",3000],["Trimmer",1000],["Treat for dad",1000],["Medical",2000],["College",800]];
-    a.forEach(function(r){tx.push({id:uid(),type:"in",pot:r[0],amt:r[1],date:d,from:"Mom"})});
-    tx.push({id:uid(),type:"out",pot:"Treat for dad",amt:200,date:d,forWhat:"Petrol"});
-    tx.push({id:uid(),type:"out",pot:"Trimmer",amt:500,date:d,forWhat:"Exam registration"});
-    save();render();
+
+  var BK_KEY="money-pots-lastbackup",persisted=false;
+  function lastBk(){try{return localStorage.getItem(BK_KEY)||""}catch(e){return ""}}
+  function bkText(){
+    var lb=lastBk(),msg="";
+    if(!tx.length&&!lb){msg="Nothing to back up yet."}
+    else if(!lb){msg="<b>Not backed up yet.</b> Tap Back up my data and keep the file safe."}
+    else{var days=Math.floor((Date.now()-new Date(lb).getTime())/864e5);
+      msg=days<1?"Last backup: today.":"Last backup: "+days+" day"+(days===1?"":"s")+" ago."+(days>=7&&tx.length?" <b>Time for a new one.</b>":"")}
+    return msg+" Storage lock: "+(persisted?"on.":"not granted yet.")}
+  function paintBk(){$("bkStatus").innerHTML=bkText()}
+  function askPersist(){
+    try{if(navigator.storage&&navigator.storage.persist){
+      navigator.storage.persisted().then(function(p){if(p){persisted=true;paintBk();return}
+        return navigator.storage.persist().then(function(g){persisted=!!g;paintBk()})}).catch(function(){})}}catch(e){}}
+  function stamp(){try{localStorage.setItem(BK_KEY,new Date().toISOString())}catch(e){}paintBk()}
+  function bkName(){return "budget-fox-backup-"+today()+".json"}
+  $("bkExport").onclick=function(){
+    var data=JSON.stringify({app:"budget-fox",version:1,exported:new Date().toISOString(),transactions:tx},null,1);
+    var file=null;
+    try{file=new File([data],bkName(),{type:"application/json"})}catch(e){}
+    if(file&&navigator.canShare&&navigator.canShare({files:[file]})&&navigator.share){
+      navigator.share({files:[file],title:"Budget Fox backup"}).then(stamp).catch(function(e){if(!e||e.name!=="AbortError")dl(data)});
+    }else dl(data);
+  };
+  function dl(data){
+    var a=document.createElement("a"),u=URL.createObjectURL(new Blob([data],{type:"application/json"}));
+    a.href=u;a.download=bkName();document.body.appendChild(a);a.click();
+    setTimeout(function(){URL.revokeObjectURL(u);a.remove()},1500);stamp();
+  }
+  function validTx(a){
+    return Array.isArray(a)&&a.every(function(t){
+      return t&&typeof t==="object"&&typeof t.id==="string"&&(t.type==="in"||t.type==="out"||t.type==="move")&&
+        typeof t.amt==="number"&&isFinite(t.amt)&&typeof t.pot==="string"})}
+  $("bkImport").onclick=function(){$("bkFile").value="";$("bkFile").click()};
+  $("bkFile").onchange=function(){
+    var f=this.files&&this.files[0];if(!f)return;
+    var r=new FileReader();
+    r.onload=function(){
+      var inc;
+      try{var j=JSON.parse(r.result);inc=Array.isArray(j)?j:j.transactions}catch(e){inc=null}
+      if(!validTx(inc)){alert("That file is not a Budget Fox backup, so nothing was changed.");return}
+      if(!confirm("Replace the "+tx.length+" entries on this phone with the "+inc.length+" entries from this backup?"))return;
+      tx=inc;save();load();reconcile();render();paintBk();
+      alert("Restored "+inc.length+" entries.");
+    };
+    r.onerror=function(){alert("Could not read that file. Nothing was changed.")};
+    r.readAsText(f);
   };
 
   $("inDate").value=today();$("outDate").value=today();$("mvDate").value=today();
-  load();reconcile();render();
+  load();reconcile();render();paintBk();askPersist();
 })();
 </script>
 <script>if("serviceWorker"in navigator&&location.protocol!=="file:"){navigator.serviceWorker.register("sw.js").catch(function(){})}</script>
